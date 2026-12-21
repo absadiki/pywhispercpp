@@ -473,12 +473,23 @@ class Model:
                     pcmf32 = (audio[:, 0] + audio[:, 1]) / 65536.0
                 return pcmf32
 
-        if media_file_path.endswith('.wav'):
+        def is_native_wav(file_path):
+            # only 16 kHz 16-bit mono/stereo can be read directly; anything else (44.1 kHz, 24-bit, 5.1, ...) needs ffmpeg
+            try:
+                with wave.open(file_path, 'rb') as wf:
+                    return (wf.getnchannels() in (1, 2)
+                            and wf.getframerate() == pw.WHISPER_SAMPLE_RATE
+                            and wf.getsampwidth() == 2)
+            except (wave.Error, EOFError):
+                # not a PCM WAV (e.g. float32 or compressed WAV): let ffmpeg decode it
+                return False
+
+        if media_file_path.lower().endswith('.wav') and is_native_wav(media_file_path):
             return wav_to_np(media_file_path)
         else:
             if shutil.which('ffmpeg') is None:
                 raise Exception(
-                    "FFMPEG is not installed or not in PATH. Please install it, or provide a WAV file or a NumPy array instead!")
+                    "FFMPEG is not installed or not in PATH. Please install it, or provide a 16 kHz 16-bit mono/stereo WAV file or a NumPy array instead!")
 
             temp_file = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
             temp_file_path = temp_file.name
