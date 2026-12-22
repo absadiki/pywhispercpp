@@ -15,6 +15,7 @@ Python bindings for [whisper.cpp](https://github.com/ggerganov/whisper.cpp) with
     * [CoreML support](#coreml-support)
     * [Vulkan support](#vulkan-support)
 * [Quick start](#quick-start)
+  * [Transcribing PCM samples from memory](#transcribing-pcm-samples-from-memory)
 * [Examples](#examples)
   * [CLI](#cli)
   * [GUI](#gui)
@@ -125,6 +126,36 @@ segments = model.transcribe('file.mp3', new_segment_callback=print)
 * The model will be downloaded automatically, or you can use the path to a local model.
 * You can pass any `whisper.cpp` [parameter](https://absadiki.github.io/pywhispercpp/#pywhispercpp.constants.PARAMS_SCHEMA) as a keyword argument to the `Model` class or to the `transcribe` function.
 * Check the [Model](https://absadiki.github.io/pywhispercpp/#pywhispercpp.model.Model) class documentation for more details.
+
+
+## Transcribing PCM samples from memory
+
+If you already have decoded audio (for example, from a recorder), pass a
+one-dimensional NumPy array with mono **16 kHz** samples in `float32`,
+scaled to `[-1, 1]`. Unlike a file path, an array is passed straight to
+Whisper; the library does not infer its rate, downmix, or resample it.
+
+This example uses a mono 16 kHz PCM WAV to stand in for your recorder:
+
+```python
+import wave
+
+import numpy as np
+
+from pywhispercpp.model import Model
+
+with wave.open("speech.wav", "rb") as wav:
+    if (wav.getnchannels(), wav.getframerate(), wav.getsampwidth()) != (1, 16000, 2):
+        raise ValueError("Expected mono 16 kHz, 16-bit PCM")
+    pcm_bytes = wav.readframes(wav.getnframes())
+
+samples = np.frombuffer(pcm_bytes, dtype="<i2").astype(np.float32) / 32768.0
+model = Model("tiny.en", print_progress=False)
+for segment in model.transcribe(samples):
+    print(segment.text)
+```
+
+For a file you can pass by path, `model.transcribe("speech.wav")` is simpler.
 
 # Examples
 
