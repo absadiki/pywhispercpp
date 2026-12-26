@@ -147,7 +147,7 @@ def output_txt(segments: list, output_file_path: str) -> str:
 
     absolute_path = Path(output_file_path).absolute()
 
-    with open(str(absolute_path), 'w') as file:
+    with open(str(absolute_path), 'w', encoding='utf-8') as file:
         for seg in segments:
             file.write(seg.text)
             file.write('\n')
@@ -170,7 +170,7 @@ def output_vtt(segments: list, output_file_path: str) -> str:
 
     absolute_path = Path(output_file_path).absolute()
 
-    with open(absolute_path, 'w') as file:
+    with open(absolute_path, 'w', encoding='utf-8') as file:
         file.write("WEBVTT\n\n")
         for seg in segments:
             file.write(f"{to_timestamp(seg.t0, separator='.')} --> {to_timestamp(seg.t1, separator='.')}\n")
@@ -192,7 +192,7 @@ def output_srt(segments: list, output_file_path: str) -> str:
 
     absolute_path = Path(output_file_path).absolute()
 
-    with open(absolute_path, 'w') as file:
+    with open(absolute_path, 'w', encoding='utf-8') as file:
         for i in range(len(segments)):
             seg = segments[i]
             file.write(f"{i+1}\n")
@@ -215,7 +215,7 @@ def output_csv(segments: list, output_file_path: str) -> str:
 
     absolute_path = Path(output_file_path).absolute()
 
-    with open(absolute_path, 'w') as file:
+    with open(absolute_path, 'w', encoding='utf-8') as file:
         for seg in segments:
             file.write(f"{10 * seg.t0}, {10 * seg.t1}, \"{seg.text}\"\n")
     return absolute_path
