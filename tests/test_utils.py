@@ -7,6 +7,8 @@ from functools import partial
 from pathlib import Path
 from unittest import TestCase, mock
 
+import requests
+
 from pywhispercpp import utils
 from pywhispercpp.model import Segment
 
@@ -27,6 +29,57 @@ class TestOutputFiles(TestCase):
                 with mock.patch("pywhispercpp.utils.open", windows_open):
                     path = output([Segment(0, 250, text)], str(Path(tmp) / "speech"))
                 self.assertEqual(Path(path).read_text(encoding="utf-8"), content)
+
+
+class TestDownloadModel(TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.models_dir = Path(tmp.name)
+        self.model_path = self.models_dir / "ggml-tiny.bin"
+
+    def download(self, chunks, status=200):
+        response = requests.Response()
+        response.status_code = status
+        response.iter_content = lambda chunk_size: chunks
+        with mock.patch("pywhispercpp.utils.requests.get", return_value=response):
+            return utils.download_model("tiny", self.models_dir)
+
+    def test_model_gets_its_name_when_complete(self):
+        def chunks():
+            yield b"first"
+            # a process that is killed here must not leave a file that looks like the model
+            self.assertFalse(self.model_path.exists())
+            yield b"second"
+
+        self.assertEqual(self.download(chunks()), str(self.model_path.absolute()))
+        self.assertEqual(self.model_path.read_bytes(), b"firstsecond")
+        self.assertEqual(list(self.models_dir.iterdir()), [self.model_path])
+
+    def test_overlapping_downloads_do_not_share_a_file(self):
+        def chunks():
+            yield b"first"
+            self.download([b"first", b"second"])
+            yield b"second"
+
+        self.download(chunks())
+        self.assertEqual(self.model_path.read_bytes(), b"firstsecond")
+        self.assertEqual(list(self.models_dir.iterdir()), [self.model_path])
+
+    def test_interrupted_download_leaves_no_file(self):
+        def chunks(error):
+            yield b"first"
+            raise error
+
+        for error in (KeyboardInterrupt, requests.ConnectionError):
+            with self.subTest(error.__name__), self.assertRaises(error):
+                self.download(chunks(error))
+            self.assertEqual(list(self.models_dir.iterdir()), [])
+
+    def test_error_page_is_not_saved_as_model(self):
+        with self.assertRaises(requests.HTTPError):
+            self.download([b"Service Unavailable"], status=503)
+        self.assertEqual(list(self.models_dir.iterdir()), [])
 
 
 if __name__ == "__main__":
