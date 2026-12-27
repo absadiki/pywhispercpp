@@ -8,6 +8,7 @@ import contextlib
 import logging
 import os
 import sys
+import uuid
 from pathlib import Path
 from typing import TextIO
 
@@ -59,6 +60,7 @@ def download_model(model_name: str, download_dir=None, chunk_size=1024) -> str:
     else:
         # download it from huggingface
         resp = requests.get(url, stream=True)
+        resp.raise_for_status()
         total = int(resp.headers.get('content-length', 0))
 
         progress_bar = tqdm(desc=f"Downloading Model {model_name} ...",
@@ -67,16 +69,19 @@ def download_model(model_name: str, download_dir=None, chunk_size=1024) -> str:
                             unit_scale=True,
                             unit_divisor=1024)
 
+        # the model gets its real name only when it is complete, the uuid keeps parallel downloads apart
+        part_path = Path(f"{file_path}.{uuid.uuid4().hex}.part")
         try:
-            with open(file_path, 'wb') as file, progress_bar:
+            with open(part_path, 'wb') as file, progress_bar:
                 for data in resp.iter_content(chunk_size=chunk_size):
                     size = file.write(data)
                     progress_bar.update(size)
+            os.replace(part_path, file_path)
             logger.info(f"Model downloaded to {file_path.absolute()}")
-        except Exception as e:
-            # error download, just remove the file
-            os.remove(file_path)
-            raise e
+        except BaseException:
+            # error or Ctrl+C, just remove the file
+            part_path.unlink(missing_ok=True)
+            raise
     return str(file_path.absolute())
 
 
