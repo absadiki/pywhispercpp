@@ -6,9 +6,10 @@ Test model.py
 """
 import unittest
 from pathlib import Path
-from unittest import TestCase
+from unittest import TestCase, mock
 
 import _pywhispercpp as pw
+import numpy as np
 from pywhispercpp.model import Model, Segment
 
 if __name__ == '__main__':
@@ -44,6 +45,47 @@ class TestModel(TestCase):
     def test_auto_detect_language(self):
         detected_language, probs = self.model.auto_detect_language(str(self.audio_file))
         return self.assertIsInstance(detected_language, tuple) and self.assertEqual(detected_language[0], 'en')
+
+    def test_failed_run_raises(self):
+        for params in ({"vad": True, "vad_model_path": "missing.bin"}, {"audio_ctx": 99999}):
+            for n_processors in (None, 2):
+                with self.subTest(params=params, n_processors=n_processors):
+                    model = Model("tiny", models_dir=str(WHISPER_CPP_DIR/'models'))
+                    self.assertGreater(len(model.transcribe(str(self.audio_file))), 0)
+                    with self.assertRaises(RuntimeError):
+                        model.transcribe(str(self.audio_file), n_processors=n_processors, **params)
+
+    def test_failed_run_raises_with_abort_callback(self):
+        model = Model("tiny", models_dir=str(WHISPER_CPP_DIR/'models'))
+        with self.assertRaises(RuntimeError):
+            model.transcribe(str(self.audio_file), abort_callback=lambda: False,
+                             vad=True, vad_model_path="missing.bin")
+
+    def test_abort_returns_the_segments_so_far(self):
+        audio = np.tile(self.model._load_audio(str(self.audio_file)), 6)  # 66 s, more than one window
+        model = Model("tiny", models_dir=str(WHISPER_CPP_DIR/'models'))
+        seen = []
+        segments = model.transcribe(audio, new_segment_callback=seen.append, abort_callback=lambda: len(seen) > 0)
+        self.assertGreater(len(segments), 0)
+        self.assertEqual([s.text for s in segments], [s.text for s in seen])
+
+    def test_failure_while_decoding(self):
+        model = Model("tiny", models_dir=str(WHISPER_CPP_DIR/'models'))
+        audio = model._load_audio(str(self.audio_file))
+        for code in (-6, -8, -9):
+            with self.subTest(code=code), mock.patch.object(pw, "whisper_full", return_value=code):
+                with self.assertRaises(RuntimeError):
+                    model.transcribe(audio)
+                # the same codes stand for an abort
+                self.assertEqual(model.transcribe(audio, abort_callback=lambda: True), [])
+
+    def test_audio_without_a_full_frame(self):
+        model = Model("tiny", models_dir=str(WHISPER_CPP_DIR/'models'))
+        self.assertGreater(len(model.transcribe(str(self.audio_file))), 0)
+        for size in (0, 40):
+            for language in ("en", "auto"):
+                with self.subTest(size=size, language=language):
+                    self.assertEqual(model.transcribe(np.zeros(size, dtype=np.float32), language=language), [])
 
     def test_context_params_dict_init(self):
         model = Model(

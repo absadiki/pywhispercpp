@@ -198,6 +198,7 @@ class Model:
             `model.pyi`, with the same supported keys and defaults as `Model.__init__`.
             Any overrides applied here remain active for future calls.
         :return: List of transcription segments
+        :raises RuntimeError: if whisper.cpp fails to transcribe the audio
         """
         if isinstance(media, np.ndarray):
             audio = media
@@ -222,7 +223,8 @@ class Model:
         # run inference
         start_time = time()
         logger.info("Transcribing ...")
-        res = self._transcribe(audio, n_processors=n_processors, extract_probability=extract_probability)
+        res = self._transcribe(audio, n_processors=n_processors, extract_probability=extract_probability,
+                               abort_callback=abort_callback)
         end_time = time()
         logger.info(f"Inference time: {end_time - start_time:.3f} s")
         return res
@@ -400,7 +402,8 @@ class Model:
         for param, value in normalized.items():
             setattr(self._params, param, value)
 
-    def _transcribe(self, audio: np.ndarray, n_processors: Optional[int] = None, extract_probability: bool = False):
+    def _transcribe(self, audio: np.ndarray, n_processors: Optional[int] = None, extract_probability: bool = False,
+                    abort_callback: Optional[Callable[[], bool]] = None):
         """
         Private method to call the whisper.cpp/whisper_full function
 
@@ -408,13 +411,22 @@ class Model:
         :param n_processors: if not None, it will run whisper.cpp/whisper_full_parallel with n_processors
         :param extract_probability: If True, calculates the geometric mean of token probabilities for each segment,
             providing a confidence score interpretable as a probability in [0, 1].
+        :param abort_callback: the abort callback of this run, if any
         :return:
         """
+        # whisper.cpp keeps the previous audio or fails to detect the language if there is no full frame
+        if audio.size < pw.WHISPER_HOP_LENGTH:
+            return []
 
         if n_processors:
-            pw.whisper_full_parallel(self._ctx, self._params, audio, audio.size, n_processors)
+            ret = pw.whisper_full_parallel(self._ctx, self._params, audio, audio.size, n_processors)
         else:
-            pw.whisper_full(self._ctx, self._params, audio, audio.size)
+            ret = pw.whisper_full(self._ctx, self._params, audio, audio.size)
+        # whisper.cpp also ends with one of these codes when the abort callback stops the run,
+        # the segments up to that point are still returned
+        aborted = abort_callback is not None and ret in (-6, -8, -9)
+        if ret != 0 and not aborted:
+            raise RuntimeError(f"whisper.cpp failed to transcribe the audio (error code {ret}), see its log for the reason")
         n = pw.whisper_full_n_segments(self._ctx)
         res = Model._get_segments(self._ctx, 0, n, extract_probability)
         return res
