@@ -1,6 +1,7 @@
 """
 Test utils.py
 """
+import csv
 import tempfile
 import unittest
 from functools import partial
@@ -20,7 +21,7 @@ class TestOutputFiles(TestCase):
             utils.output_txt: f"{text}\n",
             utils.output_vtt: f"WEBVTT\n\n00:00:00.000 --> 00:00:02.500\n{text}\n\n",
             utils.output_srt: f"1\n00:00:00,000 --> 00:00:02,500\n{text}\n\n",
-            utils.output_csv: f'0, 2500, "{text}"\n',
+            utils.output_csv: f'0,2500,"{text}"\n',
         }
         # On Windows, Python before 3.15 uses the system code page when open() gets no encoding
         windows_open = partial(open, encoding="cp1252")
@@ -29,6 +30,30 @@ class TestOutputFiles(TestCase):
                 with mock.patch("pywhispercpp.utils.open", windows_open):
                     path = output([Segment(0, 250, text)], str(Path(tmp) / "speech"))
                 self.assertEqual(Path(path).read_text(encoding="utf-8"), content)
+
+    def test_csv_keeps_commas_and_quotes_in_the_text_column(self):
+        texts = [
+            "Well, hello there.",
+            'She said "no" and left.',
+            '"Yes," he said.',
+            'It was 5"',
+            " plain",
+            "",
+        ]
+        segments = [
+            Segment(i * 100, i * 100 + 50, text) for i, text in enumerate(texts)
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = utils.output_csv(segments, str(Path(tmp) / "speech"))
+            with open(path, encoding="utf-8", newline="") as file:
+                rows = list(csv.reader(file))
+        self.assertEqual(
+            rows,
+            [
+                [str(i * 1000), str(i * 1000 + 500), text]
+                for i, text in enumerate(texts)
+            ],
+        )
 
 
 class TestDownloadModel(TestCase):
