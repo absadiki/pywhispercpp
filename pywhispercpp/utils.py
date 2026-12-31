@@ -222,7 +222,9 @@ def output_csv(segments: list, output_file_path: str) -> str:
 
     with open(absolute_path, 'w', encoding='utf-8') as file:
         for seg in segments:
-            file.write(f"{10 * seg.t0}, {10 * seg.t1}, \"{seg.text}\"\n")
+            # no space before the opening quote, and quotes in the text doubled, as in whisper.cpp (RFC 4180)
+            text = seg.text.replace('"', '""')
+            file.write(f'{10 * seg.t0},{10 * seg.t1},"{text}"\n')
     return absolute_path
 
 
