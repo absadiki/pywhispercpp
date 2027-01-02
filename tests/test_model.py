@@ -87,6 +87,30 @@ class TestModel(TestCase):
                 with self.subTest(size=size, language=language):
                     self.assertEqual(model.transcribe(np.zeros(size, dtype=np.float32), language=language), [])
 
+    def test_strided_audio(self):
+        audio = self.model._load_audio(str(self.audio_file))
+        left = np.stack([audio, np.zeros_like(audio)], axis=1)[:, 0]
+        for n_processors in (None, 2):
+            with self.subTest(n_processors=n_processors):
+                expected = [s.text for s in self.model.transcribe(audio, n_processors=n_processors)]
+                segments = self.model.transcribe(left, n_processors=n_processors)
+                self.assertEqual([s.text for s in segments], expected)
+
+        with self.subTest("auto_detect_language"):
+            (language, prob), _ = self.model.auto_detect_language(audio)
+            (left_language, left_prob), _ = self.model.auto_detect_language(left)
+            self.assertEqual(left_language, language)
+            self.assertAlmostEqual(left_prob, prob, places=3)
+
+    def test_transposed_audio_keeps_its_memory_order(self):
+        audio = self.model._load_audio(str(self.audio_file))
+        transposed = np.stack([audio, np.zeros_like(audio)]).T
+        for name, samples in (("whole", transposed), ("cropped", transposed[:-1600])):
+            with self.subTest(name):
+                expected = [s.text for s in self.model.transcribe(samples.ravel(order="F"))]
+                segments = self.model.transcribe(samples)
+                self.assertEqual([s.text for s in segments], expected)
+
     def test_context_params_dict_init(self):
         model = Model(
             "tiny",

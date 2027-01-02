@@ -30,6 +30,15 @@
 namespace py = pybind11;
 using namespace pybind11::literals; // to bring in the `_a` literal
 
+// whisper.cpp reads the samples as one block of memory, so a view with gaps, such as `stereo[:, 0]`, has to be copied.
+// "K" keeps the memory order, as for the arrays that are passed without a copy
+inline py::array_t<float> without_gaps(const py::array_t<float> & samples) {
+    if (samples.flags() & (py::array::c_style | py::array::f_style)) {
+        return samples;
+    }
+    return samples.attr("copy")("K");
+}
+
 inline bool has_python_user_data(const py::object & obj) {
     return obj.ptr() != nullptr && obj.ptr() != Py_None;
 }
@@ -99,6 +108,7 @@ int whisper_pcm_to_mel_wrapper(
         py::array_t<float> samples,
         int   n_samples,
         int   n_threads){
+    samples = without_gaps(samples);
     py::buffer_info buf = samples.request();
     float *samples_ptr = static_cast<float *>(buf.ptr);
     return whisper_pcm_to_mel(ctx->ptr, samples_ptr, n_samples, n_threads);
@@ -236,6 +246,7 @@ int whisper_full_wrapper(
         struct whisper_full_params   params,
         py::array_t<float> samples,
         int   n_samples){
+    samples = without_gaps(samples);
     py::buffer_info buf = samples.request();
     float *samples_ptr = static_cast<float *>(buf.ptr);
 
@@ -249,6 +260,7 @@ int whisper_full_parallel_wrapper(
         py::array_t<float> samples,
         int   n_samples,
         int n_processors){
+    samples = without_gaps(samples);
     py::buffer_info buf = samples.request();
     float *samples_ptr = static_cast<float *>(buf.ptr);
 
@@ -783,6 +795,7 @@ bool whisper_vad_detect_speech_wrapper(
         struct whisper_vad_context_wrapper * ctx,
         py::array_t<float> samples,
         int   n_samples){
+    samples = without_gaps(samples);
     py::buffer_info buf = samples.request();
     float *samples_ptr = static_cast<float *>(buf.ptr);
 
@@ -828,6 +841,7 @@ struct whisper_vad_segments_wrapper whisper_vad_segments_from_samples_wrapper(
             py::array_t<float> samples,
             int   n_samples){
 
+    samples = without_gaps(samples);
     py::buffer_info buf = samples.request();
     float *samples_ptr = static_cast<float *>(buf.ptr);
 
